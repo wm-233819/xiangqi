@@ -1,0 +1,713 @@
+
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>中国象棋 - 在线对弈</title>
+    <!-- 引入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 引入 Font Awesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@500;700&display=swap');
+
+        body {
+            font-family: 'Noto Serif SC', serif;
+            background-color: #f3f4f6;
+            background-image: radial-gradient(#e5e7eb 1px, transparent 1px);
+            background-size: 20px 20px;
+        }
+
+        /* 棋盘样式 */
+        .chessboard {
+            width: 450px;
+            height: 500px;
+            background-color: #eecfa1;
+            position: relative;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.2), inset 0 0 20px rgba(0,0,0,0.1);
+            border-radius: 4px;
+            user-select: none;
+            margin: 0 auto;
+        }
+
+        /* 网格线 */
+        .grid-line {
+            position: absolute;
+            background-color: #5d4037;
+        }
+        
+        /* 楚河汉界 */
+        .river {
+            position: absolute;
+            top: 225px;
+            left: 25px;
+            width: 400px;
+            height: 50px;
+            display: flex;
+            justify-content: space-around;
+            align-items: center;
+            font-size: 24px;
+            color: #5d4037;
+            font-weight: bold;
+            pointer-events: none;
+        }
+
+        /* 棋子样式 */
+        .piece {
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            position: absolute;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 20px;
+            font-weight: bold;
+            cursor: pointer;
+            box-shadow: 2px 2px 5px rgba(0,0,0,0.3), inset -2px -2px 5px rgba(0,0,0,0.1);
+            transition: transform 0.2s, box-shadow 0.2s;
+            z-index: 10;
+            background-color: #fdf6e3;
+            border: 2px solid #8b5a2b;
+        }
+
+        .piece.red {
+            color: #c00;
+            border-color: #c00;
+        }
+
+        .piece.black {
+            color: #000;
+            border-color: #000;
+        }
+
+        .piece.selected {
+            transform: scale(1.15);
+            box-shadow: 0 0 15px rgba(255, 215, 0, 0.8);
+            z-index: 20;
+            background-color: #fff;
+        }
+
+        /* 移动指示点 */
+        .dot {
+            width: 12px;
+            height: 12px;
+            background-color: rgba(16, 185, 129, 0.6);
+            border-radius: 50%;
+            position: absolute;
+            transform: translate(-50%, -50%);
+            z-index: 5;
+            cursor: pointer;
+        }
+        
+        .dot:hover {
+            background-color: rgba(16, 185, 129, 0.9);
+            transform: translate(-50%, -50%) scale(1.2);
+        }
+
+        /* 斜线 (九宫格) */
+        .slash {
+            position: absolute;
+            background-color: #5d4037;
+            height: 1px;
+            width: 141px; /* sqrt(100 + 100) approx */
+            transform-origin: 0 0;
+        }
+
+        /* 响应式调整 */
+        @media (max-width: 500px) {
+            .chessboard {
+                width: 360px;
+                height: 400px;
+            }
+            .piece {
+                width: 32px;
+                height: 32px;
+                font-size: 16px;
+            }
+            .grid-line { transform-origin: top left; }
+            /* 需要JS动态计算缩放或CSS变量，这里简化处理，实际项目中建议用SVG或Canvas */
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center py-8">
+
+    <!-- 头部 -->
+    <header class="w-full max-w-4xl flex justify-between items-center px-6 mb-6">
+        <div class="flex items-center gap-3">
+            <div class="w-10 h-10 bg-red-700 rounded-lg flex items-center justify-center text-white shadow-lg">
+                <i class="fas fa-chess-knight text-xl"></i>
+            </div>
+            <h1 class="text-2xl font-bold text-gray-800 tracking-wide">中国象棋 <span class="text-sm font-normal text-gray-500 ml-2">Web Edition</span></h1>
+        </div>
+        <div class="flex gap-3">
+            <button onclick="game.undo()" class="px-4 py-2 bg-white border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 hover:text-red-600 transition shadow-sm flex items-center gap-2">
+                <i class="fas fa-undo"></i> 悔棋
+            </button>
+            <button onclick="game.restart()" class="px-4 py-2 bg-red-700 text-white rounded-lg hover:bg-red-800 transition shadow-md flex items-center gap-2">
+                <i class="fas fa-redo"></i> 新局
+            </button>
+        </div>
+    </header>
+
+    <!-- 主游戏区 -->
+    <main class="flex flex-col md:flex-row gap-8 items-start justify-center w-full max-w-6xl px-4">
+        
+        <!-- 左侧：棋盘 -->
+        <div class="relative p-4 bg-white rounded-xl shadow-xl border border-gray-100">
+            <div id="board" class="chessboard">
+                <!-- 棋盘线将由JS生成 -->
+                <div class="river">
+                    <span>楚 河</span>
+                    <span>汉 界</span>
+                </div>
+            </div>
+            
+            <!-- 状态提示 -->
+            <div id="statusMsg" class="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 bg-black/80 text-white px-6 py-3 rounded-lg text-xl font-bold pointer-events-none opacity-0 transition-opacity duration-300 z-50">
+                红方走棋
+            </div>
+        </div>
+
+        <!-- 右侧：控制面板与信息 -->
+        <div class="w-full md:w-80 flex flex-col gap-6">
+            
+            <!-- 当前回合卡片 -->
+            <div class="bg-white p-6 rounded-xl shadow-lg border-l-4 border-red-600">
+                <h3 class="text-gray-500 text-sm font-bold uppercase mb-2">Current Turn</h3>
+                <div class="flex items-center justify-between">
+                    <div id="turnIndicator" class="flex items-center gap-3">
+                        <div class="w-8 h-8 rounded-full bg-red-600 flex items-center justify-center text-white font-bold">红</div>
+                        <span class="text-xl font-bold text-gray-800">红方执先</span>
+                    </div>
+                    <i class="fas fa-arrow-right text-gray-300"></i>
+                </div>
+            </div>
+
+            <!-- 吃子记录 -->
+            <div class="bg-white p-6 rounded-xl shadow-lg flex-1 min-h-[200px]">
+                <h3 class="text-gray-500 text-sm font-bold uppercase mb-4 flex justify-between items-center">
+                    <span>Captured Pieces</span>
+                    <i class="fas fa-skull text-gray-300"></i>
+                </h3>
+                
+                <div class="space-y-4">
+                    <div>
+                        <p class="text-xs text-gray-400 mb-2">红方吃掉:</p>
+                        <div id="capturedByRed" class="flex flex-wrap gap-2 min-h-[30px]">
+                            <!-- 动态插入 -->
+                        </div>
+                    </div>
+                    <div class="border-t border-gray-100 pt-4">
+                        <p class="text-xs text-gray-400 mb-2">黑方吃掉:</p>
+                        <div id="capturedByBlack" class="flex flex-wrap gap-2 min-h-[30px]">
+                            <!-- 动态插入 -->
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 游戏规则简述 -->
+            <div class="bg-blue-50 p-4 rounded-lg border border-blue-100 text-sm text-blue-800">
+                <p class="font-bold mb-1"><i class="fas fa-info-circle mr-1"></i> 提示</p>
+                <p class="opacity-80">点击棋子选中，点击目标位置移动。绿色圆点表示可移动位置。</p>
+            </div>
+        </div>
+    </main>
+
+    <!-- 页脚 -->
+    <footer class="mt-12 text-gray-400 text-sm">
+        &copy; 2026 Chinese Chess Game. Built with HTML5 & JS.
+    </footer>
+
+    <script>
+        /**
+         * 中国象棋游戏逻辑
+         */
+        class XiangqiGame {
+            constructor() {
+                this.boardEl = document.getElementById('board');
+                this.statusEl = document.getElementById('statusMsg');
+                this.turnIndicator = document.getElementById('turnIndicator');
+                this.capturedByRedEl = document.getElementById('capturedByRed');
+                this.capturedByBlackEl = document.getElementById('capturedByBlack');
+                
+                this.gridWidth = 50; // 格子大小
+                this.offsetX = 25;   // 边距
+                this.offsetY = 25;
+                
+                this.pieces = [];
+                this.selectedPiece = null;
+                this.turn = 'red'; // 'red' or 'black'
+                this.gameOver = false;
+                this.history = []; // 用于悔棋
+                
+                this.initBoardUI();
+                this.startNewGame();
+            }
+
+            // 初始化棋盘背景线
+            initBoardUI() {
+                // 横线
+                for (let i = 0; i < 10; i++) {
+                    const line = document.createElement('div');
+                    line.className = 'grid-line';
+                    line.style.height = '1px';
+                    line.style.width = '400px';
+                    line.style.left = '25px';
+                    line.style.top = (25 + i * 50) + 'px';
+                    this.boardEl.appendChild(line);
+                }
+                // 竖线 (上下分开，中间断开为河)
+                for (let i = 0; i < 9; i++) {
+                    // 上半部分
+                    const lineTop = document.createElement('div');
+                    lineTop.className = 'grid-line';
+                    lineTop.style.width = '1px';
+                    lineTop.style.height = '200px';
+                    lineTop.style.left = (25 + i * 50) + 'px';
+                    lineTop.style.top = '25px';
+                    this.boardEl.appendChild(lineTop);
+                    
+                    // 下半部分
+                    const lineBottom = document.createElement('div');
+                    lineBottom.className = 'grid-line';
+                    lineBottom.style.width = '1px';
+                    lineBottom.style.height = '200px';
+                    lineBottom.style.left = (25 + i * 50) + 'px';
+                    lineBottom.style.top = '275px';
+                    this.boardEl.appendChild(lineBottom);
+                }
+                
+                // 九宫格斜线
+                this.drawSlash(3, 0, 5, 2);
+                this.drawSlash(5, 0, 3, 2);
+                this.drawSlash(3, 7, 5, 9);
+                this.drawSlash(5, 7, 3, 9);
+                
+                // 炮兵位置标记 (简化省略，仅画核心线)
+            }
+
+            drawSlash(x1, y1, x2, y2) {
+                const line = document.createElement('div');
+                line.className = 'slash';
+                const length = Math.sqrt(Math.pow((x2-x1)*50, 2) + Math.pow((y2-y1)*50, 2));
+                const angle = Math.atan2((y2-y1), (x2-x1)) * 180 / Math.PI;
+                
+                line.style.width = length + 'px';
+                line.style.left = (25 + x1 * 50) + 'px';
+                line.style.top = (25 + y1 * 50) + 'px';
+                line.style.transform = `rotate(${angle}deg)`;
+                this.boardEl.appendChild(line);
+            }
+
+            startNewGame() {
+                this.clearPieces();
+                this.turn = 'red';
+                this.gameOver = false;
+                this.history = [];
+                this.updateTurnUI();
+                this.capturedByRedEl.innerHTML = '';
+                this.capturedByBlackEl.innerHTML = '';
+                
+                // 初始化棋子布局
+                const layout = [
+                    ['r_car', 0, 0], ['r_horse', 1, 0], ['r_elephant', 2, 0], ['r_advisor', 3, 0], ['r_general', 4, 0], ['r_advisor', 5, 0], ['r_elephant', 6, 0], ['r_horse', 7, 0], ['r_car', 8, 0],
+                    ['r_cannon', 1, 2], ['r_cannon', 7, 2],
+                    ['r_soldier', 0, 3], ['r_soldier', 2, 3], ['r_soldier', 4, 3], ['r_soldier', 6, 3], ['r_soldier', 8, 3],
+                    
+                    ['b_car', 0, 9], ['b_horse', 1, 9], ['b_elephant', 2, 9], ['b_advisor', 3, 9], ['b_general', 4, 9], ['b_advisor', 5, 9], ['b_elephant', 6, 9], ['b_horse', 7, 9], ['b_car', 8, 9],
+                    ['b_cannon', 1, 7], ['b_cannon', 7, 7],
+                    ['b_soldier', 0, 6], ['b_soldier', 2, 6], ['b_soldier', 4, 6], ['b_soldier', 6, 6], ['b_soldier', 8, 6],
+                ];
+
+                layout.forEach(item => {
+                    this.createPiece(item[0], item[1], item[2]);
+                });
+            }
+
+            clearPieces() {
+                const existing = document.querySelectorAll('.piece, .dot');
+                existing.forEach(el => el.remove());
+                this.pieces = [];
+                this.selectedPiece = null;
+            }
+
+            createPiece(type, x, y) {
+                const color = type.startsWith('r') ? 'red' : 'black';
+                const nameMap = {
+                    'general': '帅', 'advisor': '仕', 'elephant': '相', 'horse': '马', 'car': '车', 'cannon': '炮', 'soldier': '兵',
+                    'b_general': '将', 'b_advisor': '士', 'b_elephant': '象', 'b_horse': '马', 'b_car': '车', 'b_cannon': '炮', 'b_soldier': '卒'
+                };
+                
+                // 修正黑方汉字
+                let text = nameMap[type];
+                if (color === 'black') {
+                     if (type.includes('general')) text = '将';
+                     if (type.includes('advisor')) text = '士';
+                     if (type.includes('elephant')) text = '象';
+                     if (type.includes('soldier')) text = '卒';
+                }
+
+                const pieceEl = document.createElement('div');
+                pieceEl.className = `piece ${color}`;
+                pieceEl.innerText = text;
+                pieceEl.dataset.type = type;
+                pieceEl.dataset.x = x;
+                pieceEl.dataset.y = y;
+                
+                this.setPiecePosition(pieceEl, x, y);
+                
+                pieceEl.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    this.handlePieceClick(pieceEl);
+                });
+
+                this.boardEl.appendChild(pieceEl);
+                this.pieces.push({ el: pieceEl, type, x, y, color });
+            }
+
+            setPiecePosition(el, x, y) {
+                el.style.left = (this.offsetX + x * this.gridWidth - 20) + 'px'; // 20 is half width
+                el.style.top = (this.offsetY + y * this.gridWidth - 20) + 'px';
+            }
+
+            handlePieceClick(pieceEl) {
+                if (this.gameOver) return;
+                
+                const pieceObj = this.pieces.find(p => p.el === pieceEl);
+                if (!pieceObj) return;
+
+                // 如果点击的是己方棋子，选中它
+                if (pieceObj.color === this.turn) {
+                    this.selectPiece(pieceObj);
+                } 
+                // 如果点击的是敌方棋子，且已选中己方棋子，尝试吃子
+                else if (this.selectedPiece) {
+                    this.tryMove(pieceObj.x, pieceObj.y);
+                }
+            }
+
+            selectPiece(pieceObj) {
+                // 清除之前的选中状态和提示点
+                if (this.selectedPiece) {
+                    this.selectedPiece.el.classList.remove('selected');
+                }
+                document.querySelectorAll('.dot').forEach(el => el.remove());
+
+                this.selectedPiece = pieceObj;
+                pieceObj.el.classList.add('selected');
+
+                // 计算并显示可行走位置
+                const moves = this.getValidMoves(pieceObj);
+                moves.forEach(move => {
+                    const dot = document.createElement('div');
+                    dot.className = 'dot';
+                    dot.style.left = (this.offsetX + move.x * this.gridWidth) + 'px';
+                    dot.style.top = (this.offsetY + move.y * this.gridWidth) + 'px';
+                    
+                    dot.addEventListener('click', (e) => {
+                        e.stopPropagation();
+                        this.tryMove(move.x, move.y);
+                    });
+                    
+                    this.boardEl.appendChild(dot);
+                });
+            }
+
+            tryMove(targetX, targetY) {
+                if (!this.selectedPiece) return;
+
+                // 检查目标位置是否有棋子
+                const targetPiece = this.pieces.find(p => p.x === targetX && p.y === targetY);
+                
+                // 移动逻辑
+                this.movePiece(this.selectedPiece, targetX, targetY, targetPiece);
+            }
+
+            movePiece(piece, x, y, capturedPiece) {
+                // 记录历史
+                this.history.push({
+                    piece: piece,
+                    fromX: piece.x,
+                    fromY: piece.y,
+                    toX: x,
+                    toY: y,
+                    captured: capturedPiece
+                });
+
+                // 如果有吃子
+                if (capturedPiece) {
+                    capturedPiece.el.remove();
+                    this.pieces = this.pieces.filter(p => p !== capturedPiece);
+                    this.addCapturedLog(capturedPiece);
+                    
+                    // 检查是否将军被吃
+                    if (capturedPiece.type.includes('general')) {
+                        this.endGame(piece.color);
+                        return;
+                    }
+                }
+
+                // 更新数据
+                piece.x = x;
+                piece.y = y;
+                this.setPiecePosition(piece.el, x, y);
+
+                // 清除选中状态
+                piece.el.classList.remove('selected');
+                document.querySelectorAll('.dot').forEach(el => el.remove());
+                this.selectedPiece = null;
+
+                // 切换回合
+                if (!this.gameOver) {
+                    this.turn = this.turn === 'red' ? 'black' : 'red';
+                    this.updateTurnUI();
+                }
+            }
+
+            undo() {
+                if (this.history.length === 0 || this.gameOver) return;
+                
+                const lastMove = this.history.pop();
+                const piece = lastMove.piece;
+                
+                // 恢复位置
+                piece.x = lastMove.fromX;
+                piece.y = lastMove.fromY;
+                this.setPiecePosition(piece.el, piece.x, piece.y);
+                
+                // 恢复被吃子
+                if (lastMove.captured) {
+                    const cap = lastMove.captured;
+                    this.pieces.push(cap);
+                    this.boardEl.appendChild(cap.el);
+                    this.setPiecePosition(cap.el, cap.x, cap.y);
+                    
+                    // 从日志移除 (简单处理，重新渲染日志较复杂，这里仅做逻辑回退，UI日志暂不回退或简化处理)
+                    // 为简化代码，日志不回退，或者清空日志重绘（太耗性能），这里忽略日志回退
+                }
+                
+                // 切换回上一回合
+                this.turn = this.turn === 'red' ? 'black' : 'red';
+                this.updateTurnUI();
+                
+                // 清除选中
+                if (this.selectedPiece) {
+                    this.selectedPiece.el.classList.remove('selected');
+                    this.selectedPiece = null;
+                }
+                document.querySelectorAll('.dot').forEach(el => el.remove());
+            }
+
+            addCapturedLog(piece) {
+                const span = document.createElement('span');
+                span.className = `w-6 h-6 rounded-full flex items-center justify-center text-xs border ${piece.color === 'red' ? 'bg-red-100 text-red-700 border-red-300' : 'bg-gray-200 text-black border-gray-400'}`;
+                span.innerText = piece.el.innerText;
+                
+                if (this.turn === 'red') {
+                    // 红方回合吃掉黑子
+                    this.capturedByRedEl.appendChild(span);
+                } else {
+                    this.capturedByBlackEl.appendChild(span);
+                }
+            }
+
+            updateTurnUI() {
+                const isRed = this.turn === 'red';
+                this.turnIndicator.innerHTML = `
+                    <div class="w-8 h-8 rounded-full ${isRed ? 'bg-red-600' : 'bg-gray-800'} flex items-center justify-center text-white font-bold transition-colors duration-300">
+                        ${isRed ? '红' : '黑'}
+                    </div>
+                    <span class="text-xl font-bold text-gray-800">${isRed ? '红方' : '黑方'}走棋</span>
+                `;
+                
+                // 显示提示
+                this.statusEl.innerText = isRed ? "红方走棋" : "黑方走棋";
+                this.statusEl.style.opacity = '1';
+                setTimeout(() => {
+                    this.statusEl.style.opacity = '0';
+                }, 1500);
+            }
+
+            endGame(winnerColor) {
+                this.gameOver = true;
+                const winnerText = winnerColor === 'red' ? '红方' : '黑方';
+                this.statusEl.innerText = `${winnerText}获胜!`;
+                this.statusEl.style.opacity = '1';
+                this.statusEl.classList.remove('bg-black/80');
+                this.statusEl.classList.add('bg-green-600/90');
+                
+                setTimeout(() => {
+                    alert(`${winnerText}获胜！点击确定开始新游戏。`);
+                    this.restart();
+                }, 500);
+            }
+
+            restart() {
+                this.statusEl.classList.add('bg-black/80');
+                this.statusEl.classList.remove('bg-green-600/90');
+                this.startNewGame();
+            }
+
+            // --- 规则验证核心 ---
+            getValidMoves(piece) {
+                const moves = [];
+                const { x, y, type, color } = piece;
+                
+                // 辅助函数：检查边界
+                const inBoard = (nx, ny) => nx >= 0 && nx <= 8 && ny >= 0 && ny <= 9;
+                // 辅助函数：检查该位置是否有己方棋子
+                const isSelf = (nx, ny) => {
+                    const p = this.pieces.find(p => p.x === nx && p.y === ny);
+                    return p && p.color === color;
+                };
+
+                // 1. 将/帅 (General)
+                if (type.includes('general')) {
+                    const dirs = [[0,1], [0,-1], [1,0], [-1,0]];
+                    dirs.forEach(([dx, dy]) => {
+                        const nx = x + dx, ny = y + dy;
+                        // 必须在九宫格内
+                        if (nx >= 3 && nx <= 5) {
+                            if ((color === 'red' && ny >= 7 && ny <= 9) || (color === 'black' && ny >= 0 && ny <= 2)) {
+                                if (!isSelf(nx, ny)) moves.push({x: nx, y: ny});
+                            }
+                        }
+                    });
+                    // 飞将规则（简化版：如果面对面且中间无子，可以吃掉对方）
+                    // 此处略去复杂实现，仅做基础移动
+                }
+
+                // 2. 士/仕 (Advisor)
+                if (type.includes('advisor')) {
+                    const dirs = [[1,1], [1,-1], [-1,1], [-1,-1]];
+                    dirs.forEach(([dx, dy]) => {
+                        const nx = x + dx, ny = y + dy;
+                        if (nx >= 3 && nx <= 5) {
+                            if ((color === 'red' && ny >= 7 && ny <= 9) || (color === 'black' && ny >= 0 && ny <= 2)) {
+                                if (!isSelf(nx, ny)) moves.push({x: nx, y: ny});
+                            }
+                        }
+                    });
+                }
+
+                // 3. 象/相 (Elephant)
+                if (type.includes('elephant')) {
+                    const dirs = [[2,2], [2,-2], [-2,2], [-2,-2]];
+                    dirs.forEach(([dx, dy]) => {
+                        const nx = x + dx, ny = y + dy;
+                        const eyeX = x + dx/2, eyeY = y + dy/2; // 象眼
+                        if (inBoard(nx, ny)) {
+                            // 不能过河
+                            if ((color === 'red' && ny >= 5) || (color === 'black' && ny <= 4)) {
+                                // 塞象眼判断
+                                if (!this.pieces.find(p => p.x === eyeX && p.y === eyeY)) {
+                                    if (!isSelf(nx, ny)) moves.push({x: nx, y: ny});
+                                }
+                            }
+                        }
+                    });
+                }
+
+                // 4. 马 (Horse)
+                if (type.includes('horse')) {
+                    const dirs = [
+                        [1, 2, 0, 1], [1, -2, 0, -1], 
+                        [-1, 2, 0, 1], [-1, -2, 0, -1],
+                        [2, 1, 1, 0], [2, -1, 1, 0],
+                        [-2, 1, -1, 0], [-2, -1, -1, 0]
+                    ];
+                    // [dx, dy, legX, legY]
+                    dirs.forEach(([dx, dy, lx, ly]) => {
+                        const nx = x + dx, ny = y + dy;
+                        const legX = x + lx, legY = y + ly;
+                        if (inBoard(nx, ny)) {
+                            // 撇马腿判断
+                            if (!this.pieces.find(p => p.x === legX && p.y === legY)) {
+                                if (!isSelf(nx, ny)) moves.push({x: nx, y: ny});
+                            }
+                        }
+                    });
+                }
+
+                // 5. 车 (Car/Rook)
+                if (type.includes('car')) {
+                    const dirs = [[0,1], [0,-1], [1,0], [-1,0]];
+                    dirs.forEach(([dx, dy]) => {
+                        let nx = x + dx, ny = y + dy;
+                        while (inBoard(nx, ny)) {
+                            const target = this.pieces.find(p => p.x === nx && p.y === ny);
+                            if (!target) {
+                                moves.push({x: nx, y: ny});
+                            } else {
+                                if (target.color !== color) moves.push({x: nx, y: ny});
+                                break; // 遇到棋子停止
+                            }
+                            nx += dx; ny += dy;
+                        }
+                    });
+                }
+
+                // 6. 炮 (Cannon)
+                if (type.includes('cannon')) {
+                    const dirs = [[0,1], [0,-1], [1,0], [-1,0]];
+                    dirs.forEach(([dx, dy]) => {
+                        let nx = x + dx, ny = y + dy;
+                        let jumped = false;
+                        while (inBoard(nx, ny)) {
+                            const target = this.pieces.find(p => p.x === nx && p.y === ny);
+                            if (!jumped) {
+                                if (!target) {
+                                    moves.push({x: nx, y: ny});
+                                } else {
+                                    jumped = true; // 遇到炮架子
+                                }
+                            } else {
+                                if (target) {
+                                    if (target.color !== color) moves.push({x: nx, y: ny});
+                                    break; // 吃到子或遇到第二个子，停止
+                                }
+                            }
+                            nx += dx; ny += dy;
+                        }
+                    });
+                }
+
+                // 7. 兵/卒 (Soldier)
+                if (type.includes('soldier')) {
+                    const forward = color === 'red' ? -1 : 1;
+                    // 前进
+                    const nx = x, ny = y + forward;
+                    if (inBoard(nx, ny) && !isSelf(nx, ny)) moves.push({x: nx, y: ny});
+                    
+                    // 过河后可以横走
+                    const crossedRiver = (color === 'red' && y <= 4) || (color === 'black' && y >= 5);
+                    if (crossedRiver) {
+                        [[1,0], [-1,0]].forEach(([dx, dy]) => {
+                            const hx = x + dx, hy = y;
+                            if (inBoard(hx, hy) && !isSelf(hx, hy)) moves.push({x: hx, y: hy});
+                        });
+                    }
+                }
+
+                return moves;
+            }
+        }
+
+        // 启动游戏
+        const game = new XiangqiGame();
+        
+        // 点击空白处取消选择
+        document.getElementById('board').addEventListener('click', () => {
+            if (game.selectedPiece) {
+                game.selectedPiece.el.classList.remove('selected');
+                game.selectedPiece = null;
+                document.querySelectorAll('.dot').forEach(el => el.remove());
+            }
+        });
+
+    </script>
+</body>
+</html>
